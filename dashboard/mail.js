@@ -96,6 +96,32 @@ function mailStorageCard(){
  const s=mail.storage;if(!s||!Number.isFinite(s.used_bytes)||!(s.limit_bytes>0))return '';
  return '<section class="setup-card mail-storage"><h2>Project storage</h2><label for="mail-quota">'+esc(formatBytes(s.used_bytes))+' of '+esc(formatBytes(s.limit_bytes))+' used</label><progress id="mail-quota" max="'+esc(s.limit_bytes)+'" value="'+esc(Math.min(s.used_bytes,s.limit_bytes))+'"></progress>'+(Number.isFinite(s.queued_bytes)&&s.queued_limit_bytes>0?'<p>Outbound queue: '+esc(formatBytes(s.queued_bytes))+' of '+esc(formatBytes(s.queued_limit_bytes))+'.</p>':'')+'</section>'
 }
+function csvCell(value){
+ const raw=String(value??'');
+ const safe=/^[\t\r ]*[=+\-@\t\r]/.test(raw)?"'"+raw:raw;
+ return /[",\r\n]/.test(safe)?'"'+safe.replaceAll('"','""')+'"':safe;
+}
+function contactsToCsv(contacts){
+ const rows=['name,email'];
+ for(const contact of Array.isArray(contacts)?contacts:[]){
+  rows.push(csvCell(contact?.name)+','+csvCell(contact?.email));
+ }
+ return rows.join('\r\n')+'\r\n';
+}
+function exportContactsCsv(c){
+ const list=Array.isArray(c.tools.contacts)?c.tools.contacts:[];
+ if(!list.length){notify('No contacts to export.');return}
+ const csv=contactsToCsv(list);
+ const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');
+ a.href=url;a.download=c.contactQuery?'contacts-filtered.csv':'contacts.csv';
+ if(document.body?.appendChild)document.body.appendChild(a);
+ a.click();
+ if(a.remove)a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ notify('Exported '+list.length+' '+(c.contactQuery?'filtered ':'')+'contact'+(list.length===1?'':'s')+' as CSV.');
+}
 function contactImportPanel(c){
  const rows=c.contactPreview, error='<p class="form-err" role="alert"></p>';
  if(!rows)return '<form id="mail-contact-preview"><h3>Import contacts</h3>'+
@@ -149,7 +175,7 @@ function mailToolsPage(){
   editor='<form id="mail-tool-edit" class="mail-form mail-tool-edit" data-kind="'+k+'" data-key="'+esc(current?.id||current?.address||'')+'"><h3>'+(current?'Edit ':'Add ')+toolOne[k]+'</h3>'+fields+'<div class="mail-inline"><button class="button primary small">Save '+toolOne[k]+'</button>'+(current?mbtn('cancel-tool','Cancel edit'):'')+'</div><p class="form-err" role="alert"></p></form>'
  }
  const rows=Array.isArray(list)?list.map(x=>{const key=esc(x.id||x.address);return '<li><div><strong>'+esc(x.name||x.address)+'</strong><p>'+esc(k==='contacts'?x.email:k==='templates'?x.subject:k==='signatures'?x.text:'Project mail label')+'</p></div><div class="mail-inline"><button type="button" class="button plain small" data-tool-edit="'+key+'" aria-label="Edit '+esc(x.name||x.address)+'">Edit</button><button type="button" class="button plain small" data-tool-delete="'+key+'" aria-label="Remove '+esc(x.name||x.address)+'">Remove</button></div></li>'}).join(''):'';
- return '<main id="main" class="setup mail-settings"><div class="kicker">PROJECT MAIL</div><h1>Mail tools</h1><p>Your address book, reusable writing, and labels stay in this project.</p><nav class="mail-tabs" aria-label="Organizer sections">'+Object.entries(toolTitles).map(([key,title])=>'<button type="button" '+(key===k?'aria-current="page"':'')+' data-tool-tab="'+key+'">'+title+'</button>').join('')+'</nav><section class="setup-card mail-tool-card"><h2>'+toolTitles[k]+'</h2>'+(Array.isArray(list)?(k==='contacts'?contactImportPanel(c)+'<form id="mail-contact-search" class="mail-inline"><label>Find contact<input type="search" name="q" maxlength="120" value="'+esc(c.contactQuery||'')+'"></label><button class="button plain small">Find</button><p class="form-err" role="alert"></p></form>':'')+(rows?'<ul class="mail-records">'+rows+'</ul>':'<p class="mail-tool-empty">'+(k==='signatures'&&!c.boxes.length?'Add a mailbox in Mail settings before setting a signature.':'No '+toolTitles[k].toLowerCase()+(k==='contacts'&&c.contactQuery?' match this search.':' yet.'))+'</p>')+editor:'<p role="status">'+(c.busy?'Loading…':'This server did not return '+toolTitles[k].toLowerCase()+'.')+'</p>'+(!c.busy?mbtn('refresh','Retry') :''))+'</section></main>'
+ return '<main id="main" class="setup mail-settings"><div class="kicker">PROJECT MAIL</div><h1>Mail tools</h1><p>Your address book, reusable writing, and labels stay in this project.</p><nav class="mail-tabs" aria-label="Organizer sections">'+Object.entries(toolTitles).map(([key,title])=>'<button type="button" '+(key===k?'aria-current="page"':'')+' data-tool-tab="'+key+'">'+title+'</button>').join('')+'</nav><section class="setup-card mail-tool-card"><h2>'+toolTitles[k]+'</h2>'+(Array.isArray(list)?(k==='contacts'?contactImportPanel(c)+'<form id="mail-contact-search" class="mail-inline"><label>Find contact<input type="search" name="q" maxlength="120" value="'+esc(c.contactQuery||'')+'"></label><button class="button plain small">Find</button><button type="button" class="button plain small" data-mail-act="export-contacts"'+(list.length?'':' disabled')+'>'+(c.contactQuery?'Export filtered CSV':'Export CSV')+'</button><p class="form-err" role="alert"></p></form><p class="mail-note">'+(c.contactQuery?'Exports the currently filtered contacts shown below':'Exports the currently displayed contacts')+' as a local CSV file.</p>':'')+(rows?'<ul class="mail-records">'+rows+'</ul>':'<p class="mail-tool-empty">'+(k==='signatures'&&!c.boxes.length?'Add a mailbox in Mail settings before setting a signature.':'No '+toolTitles[k].toLowerCase()+(k==='contacts'&&c.contactQuery?' match this search.':' yet.'))+'</p>')+editor:'<p role="status">'+(c.busy?'Loading…':'This server did not return '+toolTitles[k].toLowerCase()+'.')+'</p>'+(!c.busy?mbtn('refresh','Retry') :''))+'</section></main>'
 }
 async function saveToolForm(f,fd,c){
  const kind=f.dataset.kind,key=f.dataset.key;if(!Object.hasOwn(toolTitles,kind))return;
@@ -309,6 +335,7 @@ async function saveMailForm(f,submitter){const c=mail,b=epoch,id=c?.detail?.id,f
 async function mailAction(el){const c=mail;if(!liveMail(c)||el.disabled)return;const act=el.dataset.mailAct,m=c.detail;if(act==='copy-dns'){try{await navigator.clipboard.writeText(el.dataset.copyText||'');notify('Copied to clipboard.')}catch{notify('Copy failed. Select the text and copy it manually.')}return}el.disabled=true;const id=m?.id;
  try{
  if(act==='cancel-import'){if(!c.importing){c.contactPreview=null;paint()}return}
+ if(act==='export-contacts'){exportContactsCsv(c);return}
  if(el.dataset.toolTab){c.tab=el.dataset.toolTab;c.toolEdit={};paint();return}
  if(el.dataset.toolEdit){c.toolEdit={[c.tab||'contacts']:el.dataset.toolEdit};paint();document.querySelector('#mail-tool-edit input:not([disabled]),#mail-tool-edit textarea')?.focus();return}
  if(el.dataset.toolDelete){await deleteTool(c,el.dataset.toolDelete);return}

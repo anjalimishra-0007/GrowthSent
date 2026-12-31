@@ -57,6 +57,21 @@ if(process.env.GROWTHSENT_TEST_PRO_MAIL==='1'){
  await check(form('mail-contact-import',{}));assert.match(html,/Added 1 of 1 confirmed contacts/);
  assert.equal(run('mail.tools.contacts.length'),2);
  await preview();assert.doesNotMatch(html,/Confirm import/);await act('cancel-import');
+ // Local contact CSV export: empty list, filtered indicator, quoting, Unicode, formula neutralization.
+ assert.equal(run("contactsToCsv([])"),'name,email\r\n');
+ assert.equal(run(`contactsToCsv([{name:'José, "QA"',email:'jose@fixture.test'},{name:'日本語',email:'jp@fixture.test'},{name:'=SUM(A1)',email:'+bad@fixture.test'},{name:'-cmd',email:'@at@fixture.test'},{name:'\\t=tab',email:'plain@fixture.test'}])`),'name,email\r\n"José, ""QA""",jose@fixture.test\r\n日本語,jp@fixture.test\r\n\'=SUM(A1),\'+bad@fixture.test\r\n\'-cmd,\'@at@fixture.test\r\n\'\t=tab,plain@fixture.test\r\n');
+ assert.match(html,/Export CSV/);assert.match(html,/Exports the currently displayed contacts as a local CSV file\./);
+ let exported=null,downloaded='',revoked=false,origCreate=sandbox.URL.createObjectURL,origRevoke=sandbox.URL.revokeObjectURL,origCreateEl=document.createElement,origBody=document.body,origFetch=sandbox.fetch;
+ const sandboxOrigBlob=sandbox.Blob;sandbox.Blob=Blob;
+ sandbox.URL.createObjectURL=b=>{exported=b;return 'blob:contacts-export'};
+ sandbox.URL.revokeObjectURL=()=>{revoked=true};
+ document.body={appendChild(){}};
+ document.createElement=()=>({href:'',download:'',click(){downloaded=this.download},remove(){}});
+ sandbox.fetch=()=>{throw new Error('export must not make network requests')};
+ run("mail.contactQuery='QA'");run('paint()');assert.match(html,/Export filtered CSV/);assert.match(html,/Exports the currently filtered contacts shown below/);
+ await act('export-contacts');assert.equal(downloaded,'contacts-filtered.csv');assert.equal(exported.type,'text/csv;charset=utf-8');assert.match(notices.at(-1),/Exported 2 filtered contacts as CSV/);
+ run("mail.tools.contacts=[]");exported=null;downloaded='';await act('export-contacts');assert.equal(exported,null);assert.match(notices.at(-1),/No contacts to export/);
+ sandbox.URL.createObjectURL=origCreate;sandbox.URL.revokeObjectURL=origRevoke;sandbox.Blob=sandboxOrigBlob;document.createElement=origCreateEl;document.body=origBody;sandbox.fetch=origFetch;run("mail.contactQuery=''");await act('refresh');
  await act('',{toolTab:'templates'});await check(form('mail-tool-edit',{name:'Grant follow-up',subject:'Clarification',body:'Here are the details.'},{dataset:{kind:'templates',key:''}}));assert.match(html,/Grant follow-up/);
  await act('',{toolTab:'signatures'});await check(form('mail-tool-edit',{address:alias,text:'Best, Studio'},{dataset:{kind:'signatures',key:''}}));assert.match(html,/Best, Studio/);
  await act('',{toolTab:'labels'});await check(form('mail-tool-edit',{name:'Grants'},{dataset:{kind:'labels',key:''}}));const lid=run('mail.tools.labels[0].id');assert.match(html,/Grants/);
