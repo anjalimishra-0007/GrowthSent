@@ -98,7 +98,7 @@ function mailStorageCard(){
 }
 function csvCell(value){
  const raw=String(value??'');
- const safe=/^[\t\r ]*[=+\-@\t\r]/.test(raw)?"'"+raw:raw;
+ const safe=/^[\s\p{Cf}]*[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20\u2212\uFE62\uFE63\uFE66]/u.test(raw)?"'"+raw:raw;
  return /[",\r\n]/.test(safe)?'"'+safe.replaceAll('"','""')+'"':safe;
 }
 function contactsToCsv(contacts){
